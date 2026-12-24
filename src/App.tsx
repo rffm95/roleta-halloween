@@ -5,6 +5,11 @@ import RouletteWheel, { SPIN_MS } from './components/RouletteWheel';
 import { PRIZES, Prize, MISSES, asset } from './types';
 import { BRAND_LOGOS } from './brandLogos';
 import { sfx, startTicks } from './sound';
+import { startKeepAwake, nudgeKeepAwake, isBackKey } from './keepAwake';
+
+const IDLE_MS = 60_000; // 1 minute without use -> DEMO mode
+const DEMO_EVERY_MS = 20_000; // pause between DEMO spins
+const OVERLAY_MS = 15_000; // prize screen closes by itself after 15 s
 
 const byId = (id: number) => PRIZES[id];
 
@@ -68,60 +73,137 @@ export default function App() {
     };
   }, []);
 
-  const spin = useCallback(() => {
-    if (isSpinning) return;
+  // Refs mirror the state so timers and key handlers always see the latest values.
+  const rotationRef = useRef(0);
+  const spinningRef = useRef(false);
+  const overlayRef = useRef(false);
+  const demoRef = useRef(false);
+  const lastInputRef = useRef(Date.now());
+  const lastActionRef = useRef(0);
+  const spinTimer = useRef<number | undefined>(undefined);
+  const overlayTimer = useRef<number | undefined>(undefined);
+  const [isDemo, setIsDemo] = useState(false);
 
+  const closeOverlay = useCallback(() => {
+    window.clearTimeout(overlayTimer.current);
+    overlayRef.current = false;
+    setShowOverlay(false);
+    lastInputRef.current = Date.now(); // idle minute counts from when the prize disappears
+  }, []);
+
+  const spin = useCallback((demo: boolean) => {
+    // A real spin may interrupt a demo spin; nothing interrupts a real spin.
+    if (spinningRef.current && (!demoRef.current || demo)) return;
+
+    window.clearTimeout(spinTimer.current);
+    window.clearTimeout(overlayTimer.current);
+    spinningRef.current = true;
+    demoRef.current = demo;
+    overlayRef.current = false;
     setIsSpinning(true);
+    setIsDemo(demo);
     setWinner(null);
     setShowOverlay(false);
 
+    const rotation = rotationRef.current;
     const prizeIndex = Math.floor(Math.random() * PRIZES.length);
-    const extraSpins = 6 + Math.floor(Math.random() * 4); // 6-10 spins
+    const extraSpins = demo ? 3 + Math.floor(Math.random() * 2) : 6 + Math.floor(Math.random() * 4); // 6-10 spins
     const segmentAngle = 360 / PRIZES.length;
 
     const newRotation = rotation + extraSpins * 360 + (360 - prizeIndex * segmentAngle - segmentAngle / 2) - (rotation % 360);
 
+    rotationRef.current = newRotation;
     setRotation(newRotation);
     stopTicks.current();
-    stopTicks.current = startTicks(rotation, newRotation, SPIN_MS, segmentAngle);
+    // DEMO is silent: no ticks, no fanfare, no prize screen.
+    stopTicks.current = demo ? () => {} : startTicks(rotation, newRotation, SPIN_MS, segmentAngle);
 
-    setTimeout(() => {
+    spinTimer.current = window.setTimeout(() => {
+      spinningRef.current = false;
+      demoRef.current = false;
+      setIsSpinning(false);
+      setIsDemo(false);
+      if (demo) return;
+
       const actualWinner = PRIZES[prizeIndex];
       setWinner(actualWinner);
-      setIsSpinning(false);
+      overlayRef.current = true;
       setShowOverlay(true);
+      // The prize disappears by itself after 15 seconds (or earlier with OK).
+      overlayTimer.current = window.setTimeout(closeOverlay, OVERLAY_MS);
 
-      if (actualWinner.isWin) {
-        sfx.win();
-        const colors = ['#facc15', '#ffffff', '#dc2626', '#16a34a', '#fde68a'];
-        confetti({ particleCount: 40, angle: 60, spread: 55, origin: { x: 0.1, y: 0.7 }, colors, zIndex: 100 });
-        confetti({ particleCount: 40, angle: 120, spread: 55, origin: { x: 0.9, y: 0.7 }, colors, zIndex: 100 });
-      } else {
-        setMiss(MISSES[Math.floor(Math.random() * MISSES.length)]);
-        sfx.lose();
+      try {
+        if (actualWinner.isWin) {
+          sfx.win();
+          const colors = ['#facc15', '#ffffff', '#dc2626', '#16a34a', '#fde68a'];
+          confetti({ particleCount: 40, angle: 60, spread: 55, origin: { x: 0.1, y: 0.7 }, colors, zIndex: 100 });
+          confetti({ particleCount: 40, angle: 120, spread: 55, origin: { x: 0.9, y: 0.7 }, colors, zIndex: 100 });
+        } else {
+          setMiss(MISSES[Math.floor(Math.random() * MISSES.length)]);
+          sfx.lose();
+        }
+      } catch {
+        /* never let an effect break the roulette */
       }
     }, SPIN_MS + 100);
-  }, [isSpinning, rotation]);
+  }, [closeOverlay]);
+
+  // Keep the TV awake and the page open (screen saver, Back key, crashes).
+  useEffect(() => {
+    startKeepAwake();
+  }, []);
+
+  // DEMO mode: after 1 minute without anyone using it, the wheel spins by itself
+  // (visual only) and keeps doing so every DEMO_EVERY_MS until someone presses a key.
+  useEffect(() => {
+    let lastDemoEnd = 0;
+    const id = window.setInterval(() => {
+      if (spinningRef.current || overlayRef.current) return;
+      const now = Date.now();
+      if (now - lastInputRef.current >= IDLE_MS && now - lastDemoEnd >= DEMO_EVERY_MS) {
+        lastDemoEnd = now + SPIN_MS;
+        spin(true);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [spin]);
 
   // Any key on the remote / any click spins (or closes the result screen).
   useEffect(() => {
     const handleAction = () => {
+      lastInputRef.current = Date.now();
       try {
         const doc = document.documentElement;
-        if (doc.requestFullscreen) doc.requestFullscreen().catch(() => {});
+        if (doc.requestFullscreen && !document.fullscreenElement) doc.requestFullscreen().catch(() => {});
       } catch (e) {
         /* fullscreen may be blocked */
       }
       sfx.unlock();
+      nudgeKeepAwake();
 
-      if (showOverlay) {
-        setShowOverlay(false);
-      } else if (!isSpinning) {
-        spin();
+      // Ignore key auto-repeat and OK firing both keydown and click.
+      const now = Date.now();
+      if (now - lastActionRef.current < 400) return;
+      lastActionRef.current = now;
+
+      if (overlayRef.current) {
+        closeOverlay();
+      } else if (!spinningRef.current || demoRef.current) {
+        spin(false);
       }
     };
 
-    const handleKeyDown = () => handleAction();
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // The Back key would close the TV browser: keep the roulette on screen.
+      if (isBackKey(e)) {
+        try {
+          e.preventDefault();
+        } catch {
+          /* ignore */
+        }
+      }
+      handleAction();
+    };
     const handleClick = () => handleAction();
 
     window.addEventListener('keydown', handleKeyDown);
@@ -130,7 +212,7 @@ export default function App() {
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('click', handleClick);
     };
-  }, [spin, isSpinning, showOverlay]);
+  }, [spin, closeOverlay]);
 
   const renderCard = (prize: Prize, side: 'left' | 'right') => {
     const top = prize.award === 'Régua';
@@ -198,6 +280,13 @@ export default function App() {
           <RouletteWheel rotation={rotation} isSpinning={isSpinning} size={640} />
         </div>
 
+        {/* DEMO label while the wheel spins by itself (no real prize) */}
+        {isDemo && (
+          <div className="demo-chip">
+            <span className="demo-dot" /> MODO DEMO <i /> PEDE UMA RÉGUA PARA JOGAR
+          </div>
+        )}
+
         {/* Padel */}
         <div className="col col-r">
           <div className="col-head col-head-r">
@@ -263,7 +352,8 @@ export default function App() {
                   <p className="result-award result-award-lose">Tenta outra vez!</p>
                 </>
               )}
-              <div className="result-continue">CLIQUE PARA CONTINUAR</div>
+              <div className="result-continue">CARREGA EM OK PARA CONTINUAR</div>
+              <div className="result-timer"><span style={{ animationDuration: `${OVERLAY_MS / 1000}s` }} /></div>
             </div>
           </div>
         )}

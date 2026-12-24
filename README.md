@@ -10,3 +10,7 @@ Roleta de prémios para a TV do Cheers O Bar (Sports & Cocktail Bar).
 - Edição de Natal: cenário nevado com árvores de Natal, prendas e luzes, Pai Natal 3D, gorros, azevinho e aro às riscas de bengala doce. A neve a cair e as luzes a piscar são CSS (só `transform`/`opacity`).
 
 Versões anteriores: branch `futebol-padel-2026` (sem Natal), `desporto-2026` (desporto variado) e `halloween-2026`.
+
+- Sempre ligada na TV: vídeo invisível em loop + Wake Lock para a TV não entrar em proteção de ecrã, a tecla Voltar do comando não sai da página, e se a página der erro recarrega sozinha.
+- Modo DEMO: ao fim de 1 minuto sem uso a roleta gira sozinha (sem som, sem prémio, com a etiqueta "MODO DEMO") e repete a cada 20 s até alguém carregar numa tecla. Valores em `src/App.tsx` (`IDLE_MS`, `DEMO_EVERY_MS`).
+- O ecrã do prémio fecha com OK (ou qualquer tecla) ou sozinho ao fim de 15 s (`OVERLAY_MS`).
