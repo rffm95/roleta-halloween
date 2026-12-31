@@ -30,9 +30,9 @@ rnd = random.Random(7)
 # ---------------------------------------------------------------- util
 def reset():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    MATS.clear(); FONT_CACHE.clear()
+    MATS.clear()
 
-MATS, FONT_CACHE = {}, {}
+MATS = {}
 
 def link(o, parent=None):
     bpy.context.scene.collection.objects.link(o)
@@ -114,24 +114,58 @@ def box(name, size, loc, material=None, bevel=0.004, parent=None, rot=(0, 0, 0),
     o = link(bpy.data.objects.new(name, me), parent); o.location = loc; o.rotation_euler = rot
     return o
 
-def text(name, s, size, font, extrude, bevel, material=None, parent=None, res=3, spacing=1.0, bres=1, fill='BOTH', as_mesh=True):
-    c = bpy.data.curves.new(name, 'FONT'); c.body = s; c.size = size
-    if font not in FONT_CACHE: FONT_CACHE[font] = bpy.data.fonts.load(FONTS + font + '.ttf')
-    c.font = FONT_CACHE[font]; c.align_x = 'CENTER'; c.align_y = 'CENTER'
-    c.extrude = extrude; c.bevel_depth = bevel; c.bevel_resolution = bres; c.resolution_u = res
-    c.space_character = spacing; c.fill_mode = fill
-    if material: c.materials.append(material)
-    o = link(bpy.data.objects.new(name, c), parent)
-    if as_mesh:
-        bpy.context.view_layer.update()
-        dg = bpy.context.evaluated_depsgraph_get()
-        me = bpy.data.meshes.new_from_object(o.evaluated_get(dg))
-        # centra pela caixa real
-        co = np.array([v.co for v in me.vertices]); mid = (co.min(0) + co.max(0)) / 2
-        me.transform(Matrix.Translation((-mid[0], -mid[1], 0)))
-        bpy.data.objects.remove(o)
-        o = link(bpy.data.objects.new(name, me), parent)
-    return o
+def glyph_loops(s, size, spacing, fillet, steps, curve=5):
+    """Contornos do texto (centrados) com os cantos arredondados."""
+    from fontTools.ttLib import TTFont
+    from fontTools.pens.recordingPen import DecomposingRecordingPen
+    f = TTFont(FONTS + 'bebas-neue-latin-400-normal.ttf'); gs = f.getGlyphSet(); cm = f.getBestCmap(); k = size / f['head'].unitsPerEm
+    loops, x = [], 0
+    for ch in s:
+        g = gs[cm[ord(ch)]]; p = DecomposingRecordingPen(gs); g.draw(p); cur = []
+        for op, a in p.value:
+            if op == 'moveTo': cur = [a[0]]
+            elif op == 'lineTo': cur.append(a[0])
+            elif op == 'qCurveTo':
+                pts = list(a); p0 = cur[-1]
+                for i in range(len(pts) - 1):
+                    c = pts[i]; e = pts[i + 1] if i == len(pts) - 2 else ((pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2)
+                    for t in np.linspace(0, 1, curve + 1)[1:]: cur.append(tuple((1 - t) ** 2 * p0[j] + 2 * t * (1 - t) * c[j] + t * t * e[j] for j in (0, 1)))
+                    p0 = e
+            elif op == 'curveTo':
+                p0 = cur[-1]
+                for t in np.linspace(0, 1, curve + 4)[1:]: cur.append(tuple((1 - t) ** 3 * p0[j] + 3 * t * (1 - t) ** 2 * a[0][j] + 3 * t * t * (1 - t) * a[1][j] + t ** 3 * a[2][j] for j in (0, 1)))
+            elif op in ('closePath', 'endPath'):
+                q = [Vector((x + u * k, v * k)) for u, v in cur]
+                if (q[0] - q[-1]).length < 1e-6: q.pop()
+                loops.append(q)
+        x += g.width * k * spacing
+    allp = [p for l in loops for p in l]; mx = (min(p.x for p in allp) + max(p.x for p in allp)) / 2; my = (min(p.y for p in allp) + max(p.y for p in allp)) / 2
+    res = []
+    for q in loops:
+        n = len(q); out = []
+        for i in range(n):
+            a, b, d = q[i - 1], q[i], q[(i + 1) % n]; u, v = a - b, d - b
+            if u.length < 1e-7 or v.length < 1e-7: continue
+            if u.normalized().dot(v.normalized()) < -.93: out.append(b); continue
+            r1, r2 = min(fillet, u.length * .45), min(fillet, v.length * .45); s0, s1 = b + u.normalized() * r1, b + v.normalized() * r2
+            for t in np.linspace(0, 1, steps): out.append(s0 * (1 - t) ** 2 + b * 2 * t * (1 - t) + s1 * t * t)
+        res.append([(p.x - mx, p.y - my) for p in out])
+    return res
+
+def curve_of(name, loops, two_d):
+    c = bpy.data.curves.new(name, 'CURVE'); c.dimensions = '2D' if two_d else '3D'
+    for out in loops:
+        sp = c.splines.new('POLY'); sp.points.add(len(out) - 1); sp.use_cyclic_u = True
+        for i, p in enumerate(out): sp.points[i].co = (*p, 0, 1)
+    return c
+
+def letters(name, s, size, extrude, bevel, material, parent, spacing=1.03):
+    """Letras em relevo. Os cantos são ligeiramente boleados para o bisel não criar espigões."""
+    c = curve_of(name, glyph_loops(s, size, spacing, size * .016, 2, 3), True)
+    c.fill_mode = 'BOTH'; c.extrude = extrude; c.bevel_depth = bevel; c.bevel_resolution = 0; c.offset = -bevel * .5; c.materials.append(material)
+    o = link(bpy.data.objects.new(name, c)); bpy.context.view_layer.update()
+    me = bpy.data.meshes.new_from_object(o.evaluated_get(bpy.context.evaluated_depsgraph_get())); bpy.data.objects.remove(o)
+    return link(bpy.data.objects.new(name, me), parent)
 
 def area(name, loc, target, size, power, color=(1, 1, 1), size_y=None, spec=True):
     l = bpy.data.lights.new(name, 'AREA'); l.energy = power; l.color = color; l.size = size
@@ -204,7 +238,8 @@ def fino(loc, parent=None, level=1.0, seed=0, empty=False, seg=72):
     def ro(z): t = z / h; return .0215 + .0105 * t ** .85 + .0012 * math.sin(t * math.pi)
     outer = [(0, 0), (.0195, 0), (.0212, .0012)] + [(ro(z), z) for z in np.linspace(.004, h - .001, 26)]
     inner = [(ro(z) - .0016, z) for z in np.linspace(h - .001, .017, 26)] + [(.016, .0125), (.009, .0112), (0, .011)]
-    lathe('glass', outer + [(ro(h) - .0008, h)] + inner, seg, g, e, 50)
+    rim = [(ro(h) - .0008 + .0008 * math.cos(t), h - .0008 + .0008 * math.sin(t)) for t in np.linspace(.3, math.pi - .3, 7)]
+    lathe('glass', outer + rim + inner, seg, g, e, 40)
     if empty: return e
     top = .017 + (h - .017) * .80 * level
     foam_top = h + .004 if level > .9 else top + .012
@@ -288,7 +323,7 @@ def relief(p):
                 'R': [('RÉGUA', .3005, .0625, black)],
                 'T': [('TENTA', .3065, .0600, grey), ('OUTRA', .2580, .0505, grey), ('VEZ', .2130, .0505, grey)]}[k]
         for s, r, size, m in rows:
-            o = text('t', s, size, 'bebas-neue-latin-400-normal', .0016, .0009, m, p, 2 if k == 'T' else 3, 1.03, 1)
+            o = letters('t', s, size, .0016, .0008, m, p)
             x, y = polar(r, a); o.location = (x, y, .0014); o.rotation_euler = (0, 0, -math.radians(a)); out.append(o)
     # centro: carica (tampa de garrafa) em esmalte vermelho
     seg, teeth, R = 21 * 8, 21, .0695
@@ -311,8 +346,8 @@ def relief(p):
         fc.material_index = 1 if (.565 < r < .625) or r > .885 else 0
         fc.smooth = True
     bm.to_mesh(cap.data); bm.free(); out.append(cap)
-    o = text('t', 'CHEERS', .036, 'bebas-neue-latin-400-normal', .0012, .0007, cream, p, 3, 1.04, 1); o.location = (0, .0062, .0245); out.append(o)
-    o = text('t', 'O BAR', .0225, 'bebas-neue-latin-400-normal', .0010, .0005, cream, p, 3, 1.15, 1); o.location = (0, -.0172, .0243); out.append(o)
+    o = letters('t', 'CHEERS', .036, .0012, .0006, cream, p, 1.04); o.location = (0, .0062, .0245); out.append(o)
+    o = letters('t', 'O BAR', .0225, .0010, .0004, cream, p, 1.15); o.location = (0, -.0172, .0243); out.append(o)
     return out
 
 PIVOT_Y, PIVOT_Z = .4150, .030
@@ -431,41 +466,7 @@ def bar_room():
 
 def neon(s, size, loc, color, strength, name, spacing=1.10, fillet=.0075):
     """Tubo de néon: contorno das letras com os cantos arredondados, como vidro dobrado."""
-    from fontTools.ttLib import TTFont
-    from fontTools.pens.recordingPen import DecomposingRecordingPen
-    f = TTFont(FONTS + 'bebas-neue-latin-400-normal.ttf'); gs = f.getGlyphSet(); cm = f.getBestCmap(); k = size / f['head'].unitsPerEm
-    loops, x = [], 0
-    for ch in s:
-        g = gs[cm[ord(ch)]]; p = DecomposingRecordingPen(gs); g.draw(p); cur = []
-        for op, a in p.value:
-            if op == 'moveTo': cur = [a[0]]
-            elif op == 'lineTo': cur.append(a[0])
-            elif op == 'qCurveTo':
-                pts = list(a); p0 = cur[-1]
-                for i in range(len(pts) - 1):
-                    c = pts[i]; e = pts[i + 1] if i == len(pts) - 2 else ((pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2)
-                    for t in (.2, .4, .6, .8, 1.): cur.append(tuple((1 - t) ** 2 * p0[j] + 2 * t * (1 - t) * c[j] + t * t * e[j] for j in (0, 1)))
-                    p0 = e
-            elif op == 'curveTo':
-                p0 = cur[-1]
-                for t in (.125, .25, .375, .5, .625, .75, .875, 1.): cur.append(tuple((1 - t) ** 3 * p0[j] + 3 * t * (1 - t) ** 2 * a[0][j] + 3 * t * t * (1 - t) * a[1][j] + t ** 3 * a[2][j] for j in (0, 1)))
-            elif op in ('closePath', 'endPath'):
-                q = [Vector((x + u * k, v * k)) for u, v in cur]
-                if (q[0] - q[-1]).length < 1e-6: q.pop()
-                loops.append(q)
-        x += g.width * k * spacing
-    allp = [p for l in loops for p in l]; mx = (min(p.x for p in allp) + max(p.x for p in allp)) / 2; my = (min(p.y for p in allp) + max(p.y for p in allp)) / 2
-    c = bpy.data.curves.new(name, 'CURVE'); c.dimensions = '3D'; c.bevel_depth = .0036; c.bevel_resolution = 3
-    for q in loops:
-        n = len(q); out = []
-        for i in range(n):
-            a, b, d = q[i - 1], q[i], q[(i + 1) % n]; u, v = a - b, d - b
-            if u.length < 1e-7 or v.length < 1e-7: continue
-            if u.normalized().dot(v.normalized()) < -.93: out.append(b); continue
-            r1, r2 = min(fillet, u.length * .45), min(fillet, v.length * .45); s0, s1 = b + u.normalized() * r1, b + v.normalized() * r2
-            for t in (0, .2, .4, .6, .8, 1.): out.append(s0 * (1 - t) ** 2 + b * 2 * t * (1 - t) + s1 * t * t)
-        sp = c.splines.new('POLY'); sp.points.add(len(out) - 1); sp.use_cyclic_u = True
-        for i, p in enumerate(out): sp.points[i].co = (p.x - mx, p.y - my, 0, 1)
+    c = curve_of(name, glyph_loops(s, size, spacing, fillet, 6), False); c.bevel_depth = .0036; c.bevel_resolution = 3
     c.materials.append(emit(name, color, strength)); o = link(bpy.data.objects.new(name, c)); o.rotation_euler = (math.pi / 2, 0, 0); o.location = loc
     return o
 

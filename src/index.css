@@ -43,13 +43,15 @@ body { background: #0d0705; color: #f3e7cd; margin: 0; overflow: hidden; font-fa
 .overlay { position: absolute; left: -1500px; right: -1500px; top: -1500px; bottom: -1500px; z-index: 50; background: #0d0705; animation: fadeIn 0.3s ease-out forwards; }
 .photo { position: absolute; left: 50%; top: 50%; width: 2040px; height: 1148px; margin: -574px 0 0 -1020px; max-width: none; transform-origin: 50% 80%; animation: pushIn 15s cubic-bezier(0.1, 0.7, 0.3, 1) forwards; will-change: transform; }
 .photo-shade { position: absolute; left: 0; right: 0; top: 50%; height: 640px; margin-top: -640px; background: linear-gradient(180deg, rgba(10, 5, 3, 0.86) 0%, rgba(10, 5, 3, 0.72) 55%, rgba(10, 5, 3, 0) 100%); }
-.result { position: absolute; left: 50%; top: 50%; width: 1800px; margin: -486px 0 0 -900px; text-align: center; animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.15) forwards; }
+.photo-foot { position: absolute; left: 0; right: 0; top: 50%; height: 420px; margin-top: 380px; background: linear-gradient(180deg, rgba(10, 5, 3, 0) 0%, rgba(10, 5, 3, 0.85) 45%); }
+.result { position: absolute; left: 50%; top: 50%; width: 1800px; margin: -512px 0 0 -900px; text-align: center; animation: popIn 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.15) forwards; }
 .result-small { margin: 0; font-size: 58px; line-height: 1.1; letter-spacing: 0.1em; color: #f3e7cd; }
-.result-award { margin: 0; font-family: "Bebas Neue", sans-serif; font-weight: 400; font-size: 380px; line-height: 0.98; letter-spacing: 0.03em; text-transform: uppercase; }
-.result-lose .result-award { font-size: 250px; color: #f3e7cd; }
-.result-foot { position: absolute; left: 50%; top: 50%; width: 900px; margin: 440px 0 0 -450px; }
+.result-award { margin: 0; font-family: "Bebas Neue", sans-serif; font-weight: 400; font-size: 380px; line-height: 0.98; padding-top: 0.13em; margin-top: -0.1em; letter-spacing: 0.03em; text-transform: uppercase; }
+.result-top .result-award { font-size: 316px; margin-top: 0; }
+.result-lose .result-award { margin-top: 0; font-size: 250px; color: #f3e7cd; }
+.result-foot { position: absolute; left: 50%; top: 50%; width: 900px; margin: 470px 0 0 -450px; }
 .result-continue { text-align: center; font-size: 30px; letter-spacing: 0.14em; color: #f3e7cd; }
-.result-timer { width: 420px; height: 6px; margin: 14px auto 0; border-radius: 3px; background: rgba(243, 231, 205, 0.22); overflow: hidden; }
+.result-timer { width: 420px; height: 6px; margin: 8px auto 0; border-radius: 3px; background: rgba(243, 231, 205, 0.22); overflow: hidden; }
 .result-timer span { display: block; width: 100%; height: 100%; background: #f2b63c; transform-origin: left center; animation: drain 15s linear forwards; }
 
 @keyframes blink { 0% { opacity: 1; } 50% { opacity: 0.2; } }

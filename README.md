@@ -18,7 +18,7 @@ O bar, a madeira, o latão, a luz e os reflexos foram calculados uma vez por ray
 - `src/wheelGL.ts`: WebGL sem bibliotecas. A face com a luz do bar por cima e uma malha de ~32 mil triângulos (pinos, letras, carica) que reflecte o bar enquanto gira.
 - `src/wheel2d.ts`: versão de reserva só com imagens e transformações 2D, quase igual à vista.
 - A roleta mede-se a cada volta e desce sozinha de nível se for lenta: 3D completo, 3D com menos resolução, imagens. O nível fica guardado na TV.
-- Para forçar um nível: `?modo=3d`, `?modo=leve` ou `?modo=2d`.
+- Para forçar um nível: `?modo=3d`, `?modo=leve` ou `?modo=2d`. Para voltar a medir do princípio: `?modo=auto`.
 
 ## Refazer as imagens
 

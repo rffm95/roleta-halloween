@@ -18,7 +18,8 @@ const now = () => (window.performance && performance.now ? performance.now() : D
 
 // ---------------------------------------------------------------- nível gráfico
 // 0 = 3D completo, 1 = 3D com menos resolução, 2 = imagens. A roleta mede-se a si própria a cada volta
-// e desce de nível se a TV não acompanhar. ?modo=3d / ?modo=leve / ?modo=2d força um nível.
+// e desce de nível se a TV não acompanhar. ?modo=3d / ?modo=leve / ?modo=2d força um nível;
+// ?modo=auto esquece o nível guardado e volta a medir do princípio.
 const KEY = 'cheers3d-nivel';
 const forced = (() => {
   const m = /[?&]modo=(3d|leve|2d)/.exec(location.search);
@@ -27,6 +28,7 @@ const forced = (() => {
 const savedLevel = () => {
   if (forced !== null) return forced;
   try {
+    if (/[?&]modo=auto/.test(location.search)) localStorage.removeItem(KEY);
     return Math.min(2, Math.max(0, parseInt(localStorage.getItem(KEY) || '0', 10) || 0));
   } catch {
     return 0;
@@ -135,7 +137,7 @@ const RouletteWheel = forwardRef<WheelHandle, { scale: number; onReady: (kind: s
     if (level < 2) {
       size();
       box.appendChild(canvas);
-      createWheelGL(canvas, () => { saveLevel(2); setLevel(2); }).then(start).catch((e) => {
+      createWheelGL(canvas, () => setLevel(2)).then(start).catch((e) => {
         try { console.warn('3D indisponível, uso imagens:', e && e.message); } catch { /* ignore */ }
         if (canvas.parentNode) box.removeChild(canvas);
         go2d();

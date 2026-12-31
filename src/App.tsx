@@ -78,9 +78,9 @@ export default function App() {
     const extraSpins = demo ? 3 + Math.floor(Math.random() * 2) : 6 + Math.floor(Math.random() * 4); // 6-10 spins
     const segmentAngle = 360 / PRIZES.length;
 
-    // Where inside the slice the pointer rests (always between two pegs, never on the edge).
-    // Only looks: the slice was already drawn above.
-    const inside = (Math.floor(Math.random() * 3) - 1) * 10 + (Math.random() - 0.5) * 2.4;
+    // The wheel rests near the middle of the slice (between two pegs), so the result is never
+    // in doubt. Only looks: the slice was already drawn above.
+    const inside = (Math.random() - 0.5) * 5;
     const target = 360 - prizeIndex * segmentAngle - segmentAngle / 2 + inside;
     const current = ((rotation % 360) + 360) % 360;
     const newRotation = rotation - current + extraSpins * 360 + target;
@@ -214,7 +214,8 @@ export default function App() {
           <div className="overlay">
             <img src={asset('3d/' + winner.photo)} alt="" className="photo" />
             <div className="photo-shade" />
-            <div className={`result ${winner.isWin ? 'result-win' : 'result-lose'}`}>
+            <div className="photo-foot" />
+            <div className={`result ${!winner.isWin ? 'result-lose' : winner.award === 'Régua' ? 'result-top' : ''}`}>
               {winner.isWin ? (
                 <>
                   <p className="result-small">{winner.shout}</p>
