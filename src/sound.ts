@@ -49,31 +49,28 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType = '
   }
 }
 
-function whistle(start: number, dur: number) {
+let lastPeg = 0;
+let clackBuf: AudioBuffer | null = null;
+function clack(vol: number) {
   const c = ac();
   if (!c) return;
   try {
-    const t = c.currentTime + start;
-    const o = c.createOscillator();
-    const lfo = c.createOscillator();
-    const lfoGain = c.createGain();
-    const g = c.createGain();
-    o.type = 'sine';
-    o.frequency.setValueAtTime(2900, t);
-    lfo.frequency.setValueAtTime(38, t);
-    lfoGain.gain.setValueAtTime(140, t);
-    lfo.connect(lfoGain);
-    lfoGain.connect(o.frequency);
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(0.08, t + 0.02);
-    g.gain.setValueAtTime(0.08, t + dur - 0.04);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g);
+    if (!clackBuf) {
+      const len = Math.floor(c.sampleRate * 0.05);
+      clackBuf = c.createBuffer(1, len, c.sampleRate);
+      const d = clackBuf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const t = i / c.sampleRate;
+        d[i] = ((Math.random() * 2 - 1) * Math.exp(-t * 700) * 0.7 + Math.sin(t * 6283 * 1.15) * Math.exp(-t * 160) * 0.6 + Math.sin(t * 6283 * 2.9) * Math.exp(-t * 260) * 0.35);
+      }
+    }
+    const s = c.createBufferSource(), g = c.createGain();
+    s.buffer = clackBuf;
+    s.playbackRate.value = 0.94 + Math.random() * 0.12;
+    g.gain.value = vol;
+    s.connect(g);
     g.connect(c.destination);
-    o.start(t);
-    lfo.start(t);
-    o.stop(t + dur + 0.02);
-    lfo.stop(t + dur + 0.02);
+    s.start();
   } catch {
     /* ignore */
   }
@@ -111,60 +108,23 @@ export const sfx = {
   unlock() {
     ac();
   },
-  tick() {
-    tone(1400, 0, 0.035, 'square', 0.04);
+  /** A brass peg hitting the pointer: short wooden "clack", at most ~25 per second. */
+  peg(speed: number) {
+    const now = Date.now();
+    if (now - lastPeg < 40) return;
+    lastPeg = now;
+    clack(speed > 200 ? 0.1 : 0.2);
   },
   win() {
-    // stadium fanfare + crowd roar
+    // fanfare, glasses clinking, bar cheering
     [523, 659, 784, 1047].forEach((f, i) => tone(f, i * 0.11, 0.3, 'square', 0.06));
     tone(1047, 0.45, 0.8, 'square', 0.06);
     tone(784, 0.45, 0.8, 'square', 0.04);
+    [2637, 3520, 4186].forEach((f, i) => tone(f, 0.02 + i * 0.05, 0.5, 'sine', 0.05));
     crowd(1.8);
   },
   lose() {
-    // referee whistle: two short + one long blast
-    whistle(0, 0.16);
-    whistle(0.24, 0.16);
-    whistle(0.5, 0.6);
+    // three soft descending notes
+    [392, 349, 294].forEach((f, i) => tone(f, i * 0.2, i === 2 ? 0.6 : 0.2, 'triangle', 0.14, f * 0.94));
   },
 };
-
-// --- Wheel tick timing -------------------------------------------------------
-// Solve the CSS cubic-bezier used by the wheel so ticks line up with the slices.
-function bezier(p1x: number, p1y: number, p2x: number, p2y: number) {
-  const cx = 3 * p1x, bx = 3 * (p2x - p1x) - cx, ax = 1 - cx - bx;
-  const cy = 3 * p1y, by = 3 * (p2y - p1y) - cy, ay = 1 - cy - by;
-  const sx = (t: number) => ((ax * t + bx) * t + cx) * t;
-  const sy = (t: number) => ((ay * t + by) * t + cy) * t;
-  return (x: number) => {
-    let lo = 0, hi = 1, t = x;
-    for (let i = 0; i < 30; i++) {
-      t = (lo + hi) / 2;
-      if (sx(t) < x) lo = t; else hi = t;
-    }
-    return sy(t);
-  };
-}
-
-const ease = bezier(0.12, 1, 0.22, 1);
-
-/** Plays a tick every time a slice boundary passes the pointer. Returns a stop fn. */
-export function startTicks(from: number, to: number, durationMs: number, segmentAngle: number): () => void {
-  if (!enabled) return () => {};
-  const start = Date.now();
-  let lastSlice = Math.floor(from / segmentAngle);
-  let lastTickAt = 0;
-  const id = window.setInterval(() => {
-    const p = Math.min(1, (Date.now() - start) / durationMs);
-    const angle = from + (to - from) * ease(p);
-    const slice = Math.floor(angle / segmentAngle);
-    const now = Date.now();
-    if (slice !== lastSlice && now - lastTickAt > 45) {
-      sfx.tick();
-      lastTickAt = now;
-    }
-    lastSlice = slice;
-    if (p >= 1) window.clearInterval(id);
-  }, 25);
-  return () => window.clearInterval(id);
-}

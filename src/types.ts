@@ -1,40 +1,22 @@
-export type SportId = 'futebol' | 'padel';
-
 export interface Prize {
   id: number;
-  label: string;        // name on panels / result screen
+  label: string;
   award?: string;
   isWin: boolean;
-  sport?: SportId;
-  icon?: string;        // pre-rendered image in public/assets
-  shout?: string;       // headline on the result screen
+  photo: string;        // fotografia do ecrã de resultado (public/assets/3d)
+  shout?: string;
 }
 
-// Same prizes and odds as the original Cheers roulette:
-// 3 x "3 finos", 2 x "1 fino", 1 x "Régua" and 6 x "Tenta outra vez" (12 equal slices).
-// Order must match the pre-rendered wheel (scripts/compose-assets.cjs): slice i sits at i*30..(i+1)*30 deg.
-export const PRIZES: Prize[] = [
-  { id: 0, label: 'Golo', award: '3 finos', isWin: true, sport: 'futebol', icon: 'ball-hat.png', shout: 'HO HO HO, GOLO!' },
-  { id: 1, label: 'Tenta outra vez', isWin: false },
-  { id: 2, label: 'Smash', award: '3 finos', isWin: true, sport: 'padel', icon: 'racket-hat.png', shout: 'SMASH DE NATAL!' },
-  { id: 3, label: 'Tenta outra vez', isWin: false },
-  { id: 4, label: 'Penálti', award: '1 fino', isWin: true, sport: 'futebol', icon: 'goal-w.png', shout: 'PENÁLTI MARCADO!' },
-  { id: 5, label: 'Tenta outra vez', isWin: false },
-  { id: 6, label: 'Ponto de Ouro', award: 'Régua', isWin: true, sport: 'padel', icon: 'gold.png', shout: 'PRENDA DE OURO!' },
-  { id: 7, label: 'Tenta outra vez', isWin: false },
-  { id: 8, label: 'Canto', award: '3 finos', isWin: true, sport: 'futebol', icon: 'corner-w.png', shout: 'GOLO OLÍMPICO!' },
-  { id: 9, label: 'Tenta outra vez', isWin: false },
-  { id: 10, label: 'Bandeja', award: '1 fino', isWin: true, sport: 'padel', icon: 'racket2.png', shout: 'BANDEJA PERFEITA!' },
-  { id: 11, label: 'Tenta outra vez', isWin: false },
-];
+// Mesmos prémios, ordem e probabilidades da roleta que está no ar:
+// 3 x "3 finos", 2 x "1 fino", 1 x "Régua" e 6 x "Tenta outra vez" (12 fatias iguais).
+// A ordem tem de bater com SLICES em scripts/cheers3d/scene.py: a fatia i ocupa i*30..(i+1)*30 graus.
+const TRY: Omit<Prize, 'id'> = { label: 'Tenta outra vez', isWin: false, photo: 'lose.jpg' };
+const THREE: Omit<Prize, 'id'> = { label: '3 finos', award: '3 finos', isWin: true, photo: 'win3.jpg', shout: 'Ganhaste' };
+const ONE: Omit<Prize, 'id'> = { label: '1 fino', award: '1 fino', isWin: true, photo: 'win1.jpg', shout: 'Ganhaste' };
+const TOP: Omit<Prize, 'id'> = { label: 'Régua', award: 'Régua', isWin: true, photo: 'winR.jpg', shout: 'Prémio máximo' };
 
-export const MISSES: { shout: string; icon: string }[] = [
-  { shout: 'SÓ CARVÃO!', icon: 'coal.png' },
-  { shout: 'DEFESA DO PAI NATAL!', icon: 'santa.png' },
-  { shout: 'PRENDA VAZIA!', icon: 'gift.png' },
-  { shout: 'NA TRAVE!', icon: 'goal-w.png' },
-  { shout: 'NA REDE!', icon: 'net.png' },
-  { shout: 'BOLA FORA!', icon: 'padelball.png' },
-];
+export const PRIZES: Prize[] = [THREE, TRY, THREE, TRY, ONE, TRY, TOP, TRY, THREE, TRY, ONE, TRY].map((p, id) => ({ ...p, id }));
+
+export const MISSES = ['Quase!', 'Por um pino!', 'Copo vazio!', 'Foi por pouco!'];
 
 export const asset = (file: string) => `${import.meta.env.BASE_URL}assets/${file}`;
